@@ -51,7 +51,10 @@
       <label>OpenAI API key <input type="password" name="openai_api_key" value="<?= htmlspecialchars(Settings::get('openai_api_key')) ?>"></label>
       <label>SearXNG URL <input type="text" name="searxng_url" value="<?= htmlspecialchars(Settings::get('searxng_url')) ?>" placeholder="http://localhost:8080"></label>
       <label>ComfyUI URL <input type="text" name="comfyui_url" value="<?= htmlspecialchars(Settings::get('comfyui_url')) ?>" placeholder="http://localhost:8188"></label>
-      <label>ComfyUI checkpoint <input type="text" name="comfyui_checkpoint" value="<?= htmlspecialchars(Settings::get('comfyui_checkpoint')) ?>" placeholder="sd_xl_base_1.0.safetensors"></label>
+      <label class="full">ComfyUI workflow (API-format JSON)
+        <textarea name="comfyui_workflow" rows="10" class="mono" placeholder='{"3":{"class_type":"KSampler","inputs":{"text":"{{prompt}}", ...}}}'><?= htmlspecialchars(Settings::get('comfyui_workflow')) ?></textarea>
+        <span class="muted">Paste a workflow exported from ComfyUI in <b>API format</b> (Developer mode → Save API format). Supported placeholders: <code>{{prompt}}</code>, <code>{{negative}}</code>, <code>{{width}}</code>, <code>{{height}}</code>, <code>{{steps}}</code>, <code>{{seed}}</code>. If none are present the workflow runs as-is.</span>
+      </label>
       <label class="full">Custom CSS <textarea name="custom_css" rows="4" placeholder="Injected into the chat UI"><?= htmlspecialchars(Settings::get('custom_css')) ?></textarea></label>
       <button class="btn btn-primary" type="submit">Save settings</button>
     </form>

@@ -133,13 +133,12 @@ class Agent
             case 'fetch_page':
                 return ['content' => Searxng::fetchPage((string)($args['url'] ?? ''))];
             case 'generate_image':
-                $workflow = ComfyUI::textToImageWorkflow(
-                    (string)($args['prompt'] ?? ''),
-                    (string)($args['negative_prompt'] ?? ''),
-                    (int)($args['width'] ?? 1024),
-                    (int)($args['height'] ?? 1024)
-                );
-                $res = ComfyUI::runWorkflow($workflow);
+                $res = ComfyUI::runConfiguredWorkflow([
+                    'prompt' => (string)($args['prompt'] ?? ''),
+                    'negative_prompt' => (string)($args['negative_prompt'] ?? ''),
+                    'width' => (int)($args['width'] ?? 1024),
+                    'height' => (int)($args['height'] ?? 1024),
+                ]);
                 $local = [];
                 foreach ($res['images'] as $url) {
                     $path = ComfyUI::mirrorLocal($url);

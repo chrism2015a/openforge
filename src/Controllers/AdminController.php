@@ -35,7 +35,7 @@ class AdminController
 
     public static function saveSettings(): void
     {
-        $keys = ['app_name', 'default_model', 'openai_base_url', 'openai_api_key', 'searxng_url', 'comfyui_url', 'comfyui_checkpoint', 'system_prompt', 'custom_css'];
+        $keys = ['app_name', 'default_model', 'openai_base_url', 'openai_api_key', 'searxng_url', 'comfyui_url', 'comfyui_workflow', 'system_prompt', 'custom_css'];
         foreach ($keys as $key) {
             if (isset($_POST[$key])) {
                 Settings::set($key, trim((string)$_POST[$key]));

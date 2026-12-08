@@ -184,6 +184,8 @@ a { color: var(--accent); }
   background: var(--bg); color: var(--text); border: 1px solid var(--border);
   border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
 }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.form-grid label .muted { display: block; margin-top: 4px; font-size: 12px; }
 .inline-form { display: inline-flex; gap: 4px; align-items: center; }
 .inline-form input { width: 90px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
 .upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }

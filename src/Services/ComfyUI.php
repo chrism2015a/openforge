@@ -94,23 +94,68 @@ class ComfyUI
         return '/uploads/' . $filename;
     }
 
-    /** Build a text-to-image workflow (works with default SDXL/SD1.5 setups). */
-    public static function textToImageWorkflow(string $prompt, string $negative = '', int $width = 1024, int $height = 1024, int $steps = 25): array
+    /**
+     * Placeholders recognised inside a saved workflow JSON:
+     * {{prompt}}, {{negative}}, {{width}}, {{height}}, {{steps}}, {{seed}}
+     */
+    private const PLACEHOLDERS = [
+        '{{prompt}}' => null,
+        '{{negative}}' => 'blurry, low quality, watermark',
+        '{{width}}' => 1024,
+        '{{height}}' => 1024,
+        '{{steps}}' => 25,
+        '{{seed}}' => null,
+    ];
+
+    /** Load the admin-configured workflow JSON, or null if unset. */
+    public static function configuredWorkflow(): ?array
     {
-        return [
-            '3' => ['class_type' => 'KSampler', 'inputs' => [
-                'seed' => random_int(1, PHP_INT_MAX), 'steps' => $steps, 'cfg' => 7.0,
-                'sampler_name' => 'euler', 'scheduler' => 'normal', 'denoise' => 1.0,
-                'model' => ['4', 0], 'positive' => ['6', 0], 'negative' => ['7', 0], 'latent_image' => ['5', 0],
-            ]],
-            '4' => ['class_type' => 'CheckpointLoaderSimple', 'inputs' => [
-                'ckpt_name' => Settings::get('comfyui_checkpoint', 'sd_xl_base_1.0.safetensors'),
-            ]],
-            '5' => ['class_type' => 'EmptyLatentImage', 'inputs' => ['width' => $width, 'height' => $height, 'batch_size' => 1]],
-            '6' => ['class_type' => 'CLIPTextEncode', 'inputs' => ['text' => $prompt, 'clip' => ['4', 1]]],
-            '7' => ['class_type' => 'CLIPTextEncode', 'inputs' => ['text' => $negative ?: 'blurry, low quality, watermark', 'clip' => ['4', 1]]],
-            '8' => ['class_type' => 'VAEDecode', 'inputs' => ['samples' => ['3', 0], 'vae' => ['4', 2]]],
-            '9' => ['class_type' => 'SaveImage', 'inputs' => ['filename_prefix' => 'openforge', 'images' => ['8', 0]]],
+        $raw = trim(Settings::get('comfyui_workflow', ''));
+        if ($raw === '') {
+            return null;
+        }
+        $json = json_decode($raw, true);
+        return is_array($json) && $json ? $json : null;
+    }
+
+    /**
+     * Fill placeholders in the configured workflow and queue it.
+     * @param array $args prompt, negative_prompt, width, height, steps, seed
+     */
+    public static function runConfiguredWorkflow(array $args = []): array
+    {
+        $workflow = self::configuredWorkflow();
+        if ($workflow === null) {
+            return ['images' => [], 'error' => 'No ComfyUI workflow is configured. Ask an admin to paste one in Settings.'];
+        }
+        return self::runWorkflow(self::fillWorkflow($workflow, $args));
+    }
+
+    /** Recursively replace {{placeholder}} tokens with argument values. */
+    public static function fillWorkflow(array $workflow, array $args): array
+    {
+        $values = [
+            '{{prompt}}' => (string)($args['prompt'] ?? ''),
+            '{{negative}}' => trim((string)($args['negative_prompt'] ?? '')) !== ''
+                ? (string)$args['negative_prompt']
+                : (string)self::PLACEHOLDERS['{{negative}}'],
+            '{{width}}' => (int)($args['width'] ?? self::PLACEHOLDERS['{{width}}']),
+            '{{height}}' => (int)($args['height'] ?? self::PLACEHOLDERS['{{height}}']),
+            '{{steps}}' => (int)($args['steps'] ?? self::PLACEHOLDERS['{{steps}}']),
+            '{{seed}}' => (int)($args['seed'] ?? random_int(1, PHP_INT_MAX)),
         ];
+        array_walk_recursive($workflow, function (&$v) use ($values) {
+            if (!is_string($v)) {
+                return;
+            }
+            foreach ($values as $token => $replacement) {
+                $v = str_replace($token, (string)$replacement, $v);
+            }
+            // Whole-string numeric placeholders (e.g. "{{steps}}") become real numbers.
+            if (preg_match('/^-?\d+$/', $v)) {
+                $v = (int)$v;
+            }
+        });
+        return $workflow;
     }
 }
