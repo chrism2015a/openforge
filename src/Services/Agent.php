@@ -74,6 +74,61 @@ class Agent
     }
 
     /**
+     * Resolve MCP tool definitions for the given enabled tool list.
+     * Entries in $enabledTools of the form "mcp:<serverId>" pull every tool
+     * from that server; "mcp:<serverId>:<toolName>" pulls a single tool.
+     *
+     * @return array<int, array{def: array, client: McpClient, server_id: int, remote_name: string}>
+     */
+    public static function resolveMcpTools(array $enabledTools, ?array $user = null): array
+    {
+        $mcpSelections = array_values(array_filter($enabledTools, fn($t) => is_string($t) && str_starts_with($t, 'mcp:')));
+        if (!$mcpSelections) {
+            return [];
+        }
+        $userId = (int)($user['id'] ?? 0);
+        $db = Database::conn();
+        $resolved = [];
+        $clients = [];
+        foreach ($mcpSelections as $selection) {
+            // mcp:<serverId> or mcp:<serverId>:<remoteToolName>
+            $parts = explode(':', substr($selection, 4), 2);
+            $serverId = (int)($parts[0] ?? 0);
+            $onlyTool = $parts[1] ?? null;
+            if ($serverId <= 0 || isset($clients[$serverId])) {
+                continue;
+            }
+            $stmt = $db->prepare('SELECT * FROM mcp_servers WHERE id = ? AND active = 1 AND (user_id IS NULL OR user_id = ?)');
+            $stmt->execute([$serverId, $userId]);
+            $server = $stmt->fetch();
+            if (!$server) {
+                continue;
+            }
+            try {
+                $client = new McpClient($server['base_url'], (string)($server['api_key'] ?? ''));
+                $client->connect();
+                $defs = $client->listTools();
+                foreach ($defs as $def) {
+                    if ($onlyTool !== null && $def['function']['name'] !== 'mcp__' . McpClient::sanitizeName($onlyTool)) {
+                        continue;
+                    }
+                    $resolved[] = [
+                        'def' => $def,
+                        'client' => $client,
+                        'server_id' => $serverId,
+                        'remote_name' => substr($def['function']['name'], 5),
+                    ];
+                }
+                $clients[$serverId] = $client;
+            } catch (RuntimeException $e) {
+                // Skip unreachable servers rather than failing the whole turn.
+                continue;
+            }
+        }
+        return $resolved;
+    }
+
+    /**
      * Run one full turn. Calls $onDelta for streamed content chunks.
      * Returns ['content' => string, 'images' => [paths], 'usage' => ['prompt_tokens','completion_tokens']]
      */
@@ -81,6 +136,10 @@ class Agent
     {
         $client = new OpenAIClient();
         $tools = self::toolDefs($enabledTools);
+        $mcpTools = self::resolveMcpTools($enabledTools, $user);
+        foreach ($mcpTools as $mt) {
+            $tools[] = $mt['def'];
+        }
         $images = [];
         $totalPrompt = 0;
         $totalCompletion = 0;
@@ -113,7 +172,18 @@ class Agent
             foreach ($result['tool_calls'] as $tc) {
                 $fn = $tc['function']['name'] ?? '';
                 $args = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                $toolResult = self::executeTool($fn, $args, $images);
+                $mcpHit = null;
+                foreach ($mcpTools as $mt) {
+                    if ($mt['def']['function']['name'] === $fn) {
+                        $mcpHit = $mt;
+                        break;
+                    }
+                }
+                if ($mcpHit !== null) {
+                    $toolResult = ['output' => $mcpHit['client']->callTool($mcpHit['remote_name'], $args)];
+                } else {
+                    $toolResult = self::executeTool($fn, $args, $images);
+                }
                 $messages[] = [
                     'role' => 'tool',
                     'tool_call_id' => $tc['id'] ?? '',

@@ -8,6 +8,7 @@ require_once __DIR__ . '/../src/Services/Auth.php';
 require_once __DIR__ . '/../src/Services/OpenAIClient.php';
 require_once __DIR__ . '/../src/Services/Searxng.php';
 require_once __DIR__ . '/../src/Services/ComfyUI.php';
+require_once __DIR__ . '/../src/Services/McpClient.php';
 require_once __DIR__ . '/../src/Services/Agent.php';
 require_once __DIR__ . '/../src/Controllers/AuthController.php';
 require_once __DIR__ . '/../src/Controllers/ChatController.php';
@@ -62,6 +63,8 @@ match (true) {
     preg_match('#^/api/conversations/(\d+)$#', $uri, $m) && $method === 'GET' => requireAuth(fn() => ChatController::apiGetConversation((int)$m[1])),
     preg_match('#^/api/conversations/(\d+)$#', $uri, $m) && $method === 'DELETE' => requireAuth(fn() => ChatController::apiDeleteConversation((int)$m[1])),
     $uri === '/api/models' => requireAuth(fn() => ChatController::apiModels()),
+    $uri === '/api/mcp' && $method === 'GET' => requireAuth(fn() => ChatController::apiMcpServers()),
+    $uri === '/api/mcp/tools' && $method === 'GET' => requireAuth(fn() => ChatController::apiMcpTools()),
 
     // Admin
     preg_match('#^/admin/users/(\d+)/(delete|toggle)$#', $uri, $m) && $method === 'POST' => requireAdmin(fn() => AdminController::userAction((int)$m[1], $m[2])),
@@ -69,6 +72,9 @@ match (true) {
     $uri === '/admin/settings' && $method === 'POST' => requireAdmin(fn() => AdminController::saveSettings()),
     $uri === '/admin/providers' && $method === 'POST' => requireAdmin(fn() => AdminController::saveProvider()),
     preg_match('#^/admin/providers/(\d+)/delete$#', $uri, $m) && $method === 'POST' => requireAdmin(fn() => AdminController::deleteProvider((int)$m[1])),
+    $uri === '/admin/mcp' && $method === 'POST' => requireAdmin(fn() => AdminController::saveMcpServer()),
+    preg_match('#^/admin/mcp/(\d+)/(delete|toggle)$#', $uri, $m) && $method === 'POST' => requireAdmin(fn() => AdminController::mcpServerAction((int)$m[1], $m[2])),
+    preg_match('#^/admin/mcp/(\d+)/test$#', $uri, $m) && $method === 'POST' => requireAdmin(fn() => AdminController::testMcpServer((int)$m[1])),
     $uri === '/admin/upload' && $method === 'POST' => requireAdmin(fn() => AdminController::uploadAsset()),
     $uri === '/admin' || $uri === '/admin/' => requireAdmin(fn() => AdminController::index()),
 

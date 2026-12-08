@@ -96,6 +96,47 @@ class ChatController
         json_response(['models' => $client->listModels(), 'default' => Settings::get('default_model')]);
     }
 
+    /** Active MCP servers visible to the current user (for tool toggles). */
+    public static function apiMcpServers(): void
+    {
+        $user = Auth::user();
+        $stmt = Database::conn()->prepare(
+            'SELECT id, name FROM mcp_servers WHERE active = 1 AND enabled = 1 AND (user_id IS NULL OR user_id = ?) ORDER BY name'
+        );
+        $stmt->execute([$user['id']]);
+        json_response(['servers' => $stmt->fetchAll()]);
+    }
+
+    /** Tool inventory of one MCP server (admin-facing diagnostics). */
+    public static function apiMcpTools(): void
+    {
+        $serverId = (int)($_GET['server'] ?? 0);
+        if ($serverId <= 0) {
+            json_response(['error' => 'server parameter required'], 400);
+        }
+        $user = Auth::user();
+        $stmt = Database::conn()->prepare('SELECT * FROM mcp_servers WHERE id = ? AND (user_id IS NULL OR user_id = ?)');
+        $stmt->execute([$serverId, $user['id']]);
+        $server = $stmt->fetch();
+        if (!$server) {
+            json_response(['error' => 'Not found'], 404);
+        }
+        try {
+            $client = new McpClient($server['base_url'], (string)($server['api_key'] ?? ''));
+            $client->connect();
+            json_response([
+                'server' => $server['name'],
+                'serverInfo' => $client->serverInfo,
+                'tools' => array_map(fn($t) => [
+                    'name' => substr($t['function']['name'], 5),
+                    'description' => $t['function']['description'],
+                ], $client->listTools()),
+            ]);
+        } catch (RuntimeException $e) {
+            json_response(['error' => $e->getMessage()], 502);
+        }
+    }
+
     /** Non-streaming chat completion. */
     public static function apiChat(): void
     {

@@ -9,6 +9,7 @@ class AdminController
         view('admin', [
             'users' => $db->query('SELECT * FROM users ORDER BY id')->fetchAll(),
             'providers' => $db->query('SELECT * FROM providers ORDER BY id')->fetchAll(),
+            'mcp_servers' => $db->query('SELECT * FROM mcp_servers ORDER BY id')->fetchAll(),
             'usage' => $db->query('SELECT u.username, SUM(t.prompt_tokens + t.completion_tokens) AS total, t.model FROM token_usage t JOIN users u ON u.id = t.user_id GROUP BY t.user_id, t.model ORDER BY total DESC LIMIT 50')->fetchAll(),
         ]);
     }
@@ -71,6 +72,66 @@ class AdminController
                       ->execute([$id, Auth::user()['id']]);
         header('Location: /admin');
         exit;
+    }
+
+    public static function saveMcpServer(): void
+    {
+        $body = json_body();
+        $db = Database::conn();
+        $name = trim($body['name'] ?? '');
+        $baseUrl = trim($body['base_url'] ?? '');
+        if ($name === '' || $baseUrl === '') {
+            json_response(['error' => 'Name and URL required'], 400);
+        }
+        if (!preg_match('#^https?://#i', $baseUrl)) {
+            json_response(['error' => 'URL must start with http:// or https://'], 400);
+        }
+        if (!empty($body['id'])) {
+            $db->prepare('UPDATE mcp_servers SET name=?, base_url=?, api_key=?, active=1 WHERE id=? AND (user_id IS NULL OR user_id=?)')
+               ->execute([$name, $baseUrl, $body['api_key'] ?? '', (int)$body['id'], Auth::user()['id']]);
+        } else {
+            $db->prepare('INSERT INTO mcp_servers (name, base_url, api_key, user_id) VALUES (?,?,?,?)')
+               ->execute([$name, $baseUrl, $body['api_key'] ?? '', Auth::user()['id']]);
+        }
+        json_response(['ok' => true]);
+    }
+
+    public static function mcpServerAction(int $id, string $action): void
+    {
+        $db = Database::conn();
+        if ($action === 'toggle') {
+            $db->prepare('UPDATE mcp_servers SET enabled = 1 - enabled WHERE id = ? AND (user_id IS NULL OR user_id = ?)')
+               ->execute([$id, Auth::user()['id']]);
+        } elseif ($action === 'delete') {
+            $db->prepare('DELETE FROM mcp_servers WHERE id = ? AND (user_id IS NULL OR user_id = ?)')
+               ->execute([$id, Auth::user()['id']]);
+        }
+        header('Location: /admin#mcp');
+        exit;
+    }
+
+    /** Handshake + tools/list against the server; stores the outcome. */
+    public static function testMcpServer(int $id): void
+    {
+        $db = Database::conn();
+        $stmt = $db->prepare('SELECT * FROM mcp_servers WHERE id = ? AND (user_id IS NULL OR user_id = ?)');
+        $stmt->execute([$id, Auth::user()['id']]);
+        $server = $stmt->fetch();
+        if (!$server) {
+            json_response(['error' => 'Not found'], 404);
+        }
+        try {
+            $client = new McpClient($server['base_url'], (string)($server['api_key'] ?? ''));
+            $client->connect();
+            $tools = $client->listTools();
+            $names = array_map(fn($t) => $t['function']['name'], $tools);
+            $status = 'ok: ' . ($client->serverInfo ?? 'unknown') . ' (' . count($names) . ' tools: ' . implode(', ', $names) . ')';
+            $db->prepare('UPDATE mcp_servers SET last_status = ? WHERE id = ?')->execute([of_substr($status, 0, 500), $id]);
+            json_response(['ok' => true, 'status' => $status, 'tools' => $names]);
+        } catch (RuntimeException $e) {
+            $db->prepare('UPDATE mcp_servers SET last_status = ? WHERE id = ?')->execute([of_substr('error: ' . $e->getMessage(), 0, 500), $id]);
+            json_response(['ok' => false, 'error' => $e->getMessage()], 502);
+        }
     }
 
     /** Upload logo, thinking icon, favicon or background. */

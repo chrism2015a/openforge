@@ -135,6 +135,20 @@
     });
   }
 
+  // ---------- MCP server tool toggles ----------
+  async function loadMcpToggles() {
+    try {
+      const res = await fetch('/api/mcp');
+      const data = await res.json();
+      const box = document.querySelector('.tool-toggles');
+      (data.servers || []).forEach(s => {
+        const label = document.createElement('label');
+        label.innerHTML = `<input type="checkbox" data-tool="mcp:${s.id}"> 🔌 ${s.name.replace(/[<>&"]/g, '')}`;
+        box.appendChild(label);
+      });
+    } catch (e) { /* MCP list optional */ }
+  }
+
   // ---------- Send ----------
   function enabledTools() {
     return [...document.querySelectorAll('.tool-toggles input:checked')].map(i => i.dataset.tool);
@@ -258,4 +272,5 @@
 
   loadConversations();
   loadModels();
+  loadMcpToggles();
 })();

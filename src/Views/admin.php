@@ -60,6 +60,34 @@
     </form>
   </section>
 
+  <section class="card" id="mcp">
+    <h2>MCP Servers</h2>
+    <p class="muted">Connect Model Context Protocol servers (Streamable HTTP). Their tools become available in the chat tool toggles as <code>mcp:&lt;serverId&gt;</code>.</p>
+    <table class="table" id="mcpTable">
+      <tr><th>Name</th><th>URL</th><th>Enabled</th><th>Status</th><th>Actions</th></tr>
+      <?php foreach ($mcp_servers ?? [] as $s): ?>
+      <tr>
+        <td><?= htmlspecialchars($s['name']) ?></td>
+        <td class="mono"><?= htmlspecialchars($s['base_url']) ?></td>
+        <td><?= $s['enabled'] ? '✅' : '❌' ?></td>
+        <td><small><?= htmlspecialchars((string)$s['last_status']) ?></small></td>
+        <td>
+          <button class="btn btn-small" onclick="testMcpServer(<?= (int)$s['id'] ?>)">Test</button>
+          <form method="post" action="/admin/mcp/<?= $s['id'] ?>/toggle" class="inline-form"><button class="btn btn-small"><?= $s['enabled'] ? 'Disable' : 'Enable' ?></button></form>
+          <form method="post" action="/admin/mcp/<?= $s['id'] ?>/delete" class="inline-form" onsubmit="return confirm('Delete MCP server?')"><button class="btn btn-small btn-danger">Delete</button></form>
+        </td>
+      </tr>
+      <?php endforeach; ?>
+    </table>
+    <form class="form-grid" id="mcpForm" onsubmit="return saveMcpServer(event)">
+      <label>Name <input type="text" name="name" required placeholder="My MCP server"></label>
+      <label>URL <input type="text" name="base_url" required placeholder="http://localhost:3000/mcp"></label>
+      <label>API key (optional) <input type="password" name="api_key"></label>
+      <button class="btn btn-primary" type="submit">Add server</button>
+    </form>
+    <div id="mcpResult" class="muted"></div>
+  </section>
+
   <section class="card" id="appearance">
     <h2>Appearance (logo / thinking icon / favicon)</h2>
     <p class="muted">Upload PNG, SVG, WebP or ICO (max 5 MB). The thinking icon is shown while the model is responding.</p>
@@ -92,5 +120,28 @@
     </table>
   </section>
 </div>
+<script>
+async function saveMcpServer(e) {
+  e.preventDefault();
+  const f = document.getElementById('mcpForm');
+  const res = await fetch('/admin/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.fromEntries(new FormData(f)))
+  });
+  const data = await res.json();
+  document.getElementById('mcpResult').textContent = data.ok ? 'Saved — reloading…' : (data.error || 'Failed');
+  if (data.ok) setTimeout(() => location.reload(), 500);
+  return false;
+}
+async function testMcpServer(id) {
+  const el = document.getElementById('mcpResult');
+  el.textContent = 'Testing…';
+  const res = await fetch(`/admin/mcp/${id}/test`, { method: 'POST' });
+  const data = await res.json();
+  el.textContent = data.ok ? data.status : ('Error: ' + data.error);
+  if (data.ok) setTimeout(() => location.reload(), 800);
+}
+</script>
 </body>
 </html>
