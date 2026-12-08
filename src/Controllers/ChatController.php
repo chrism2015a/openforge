@@ -52,7 +52,7 @@ class ChatController
         );
         $stmt->execute([
             $user['id'],
-            mb_substr($body['title'] ?? 'New Chat', 0, 200),
+            of_substr($body['title'] ?? 'New Chat', 0, 200),
             $body['model'] ?? Settings::get('default_model', 'gpt-4o-mini'),
             $body['system_prompt'] ?? Settings::get('system_prompt', 'You are a helpful assistant.'),
             json_encode($body['tools'] ?? ['web_search']),
@@ -148,22 +148,35 @@ class ChatController
                 $model,
                 $tools,
                 function (string $delta) {
-                    echo "data: " . json_encode(['delta' => $delta]) . "\n\n";
-                    flush();
+                    self::sse('delta', $delta);
                 }
             );
         } catch (RuntimeException $e) {
-            echo "data: " . json_encode(['error' => $e->getMessage()]) . "\n\n";
-            echo "data: [DONE]\n\n";
-            flush();
+            self::sse('error', $e->getMessage());
+            self::sseDone();
             exit;
         }
 
         self::persist($convId, $lastUserMsg, $result);
         echo "data: " . json_encode(['done' => true, 'images' => $result['images'], 'usage' => $result['usage']]) . "\n\n";
+        self::sseDone();
+        exit;
+    }
+
+    private static function sse(string $key, mixed $value): void
+    {
+        if ($key === 'delta') {
+            echo "data: " . json_encode(['delta' => $value]) . "\n\n";
+        } elseif ($key === 'error') {
+            echo "data: " . json_encode(['error' => $value]) . "\n\n";
+        }
+        flush();
+    }
+
+    private static function sseDone(): void
+    {
         echo "data: [DONE]\n\n";
         flush();
-        exit;
     }
 
     private static function persist(int $convId, ?string $userMsg, array $result): void

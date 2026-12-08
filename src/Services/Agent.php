@@ -86,13 +86,14 @@ class Agent
         $totalCompletion = 0;
 
         for ($step = 0; $step < 6; $step++) {
-            $result = $client->chat($messages, $model, $tools ?: null, $step === 0 ? $onDelta : null);
+            // Pass the delta callback on every step so the final answer streams.
+            $result = $client->chat($messages, $model, $tools ?: null, $onDelta);
 
             $usage = $result['usage'] ?? null;
             $pt = (int)($usage['prompt_tokens'] ?? 0);
             $ct = (int)($usage['completion_tokens'] ?? 0);
             if ($pt === 0 && $result['content']) {
-                $pt = intdiv(mb_strlen($result['content']), 4);
+                $pt = intdiv(of_strlen($result['content']), 4);
             }
             $totalPrompt += $pt;
             $totalCompletion += $ct;
@@ -104,8 +105,9 @@ class Agent
             $messages[] = $assistantMsg;
 
             if (empty($result['tool_calls'])) {
+                $content = $result['content'] ?? '';
                 Auth::recordUsage((int)$user['id'], $model, $totalPrompt, $totalCompletion);
-                return ['content' => (string)($result['content'] ?? ''), 'images' => $images, 'usage' => [$totalPrompt, $totalCompletion]];
+                return ['content' => (string)$content, 'images' => $images, 'usage' => [$totalPrompt, $totalCompletion]];
             }
 
             foreach ($result['tool_calls'] as $tc) {

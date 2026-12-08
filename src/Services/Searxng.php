@@ -62,6 +62,6 @@ class Searxng
         $text = preg_replace('/<style.*?<\/style>/is', '', $text);
         $text = strip_tags((string)$text);
         $text = preg_replace('/\s+/', ' ', (string)$text);
-        return mb_substr(trim((string)$text), 0, 8000);
+        return of_substr(trim((string)$text), 0, 8000);
     }
 }

@@ -16,6 +16,13 @@ class OpenAIClient
         $this->apiKey = $apiKey ?: Settings::get('openai_api_key', '');
     }
 
+    /** Full text of the most recent streamed response (collected via deltas). */
+    public ?string $lastStreamedContent = null;
+    /** Usage object from the most recent streamed response, if the server reported one. */
+    public ?array $lastUsage = null;
+    /** Tool calls accumulated from streamed deltas, indexed by tool call index. */
+    public array $lastStreamedToolCalls = [];
+
     /**
      * @param array $messages list of ['role'=>..,'content'=>..]
      * @param array|null $tools tool schemas
@@ -49,6 +56,19 @@ class OpenAIClient
                 foreach (explode("\n", $chunk) as $line) {
                     $line = trim($line);
                     if ($line === '' || !str_starts_with($line, 'data:')) {
+                        // Non-SSE endpoint (e.g. a mock or basic server): treat as plain JSON body.
+                        if (!str_contains($line, '"choices"')) {
+                            continue;
+                        }
+                        $json = json_decode($line, true);
+                        $content = $json['choices'][0]['message']['content'] ?? null;
+                        if ($content) {
+                            $this->lastStreamedContent = ($this->lastStreamedContent ?? '') . $content;
+                            $onDelta($content);
+                        }
+                        if (!empty($json['usage'])) {
+                            $this->lastUsage = $json['usage'];
+                        }
                         continue;
                     }
                     $data = substr($line, 5);
@@ -58,7 +78,23 @@ class OpenAIClient
                     $json = json_decode($data, true);
                     $delta = $json['choices'][0]['delta'] ?? null;
                     if ($delta !== null && !empty($delta['content'])) {
+                        $this->lastStreamedContent = ($this->lastStreamedContent ?? '') . $delta['content'];
                         $onDelta($delta['content']);
+                    }
+                    foreach ($delta['tool_calls'] ?? [] as $tcDelta) {
+                        $idx = (int)($tcDelta['index'] ?? 0);
+                        $acc = $this->lastStreamedToolCalls[$idx] ?? ['id' => '', 'type' => 'function', 'function' => ['name' => '', 'arguments' => '']];
+                        if (!empty($tcDelta['id'])) {
+                            $acc['id'] = $tcDelta['id'];
+                        }
+                        if (!empty($tcDelta['function']['name'])) {
+                            $acc['function']['name'] = $tcDelta['function']['name'];
+                        }
+                        $acc['function']['arguments'] .= $tcDelta['function']['arguments'] ?? '';
+                        $this->lastStreamedToolCalls[$idx] = $acc;
+                    }
+                    if (!empty($json['usage'])) {
+                        $this->lastUsage = $json['usage'];
                     }
                 }
                 return strlen($chunk);
@@ -80,10 +116,16 @@ class OpenAIClient
             throw new RuntimeException("LLM request failed: $error");
         }
         if ($status >= 400) {
-            throw new RuntimeException("LLM API error ($status): " . mb_substr((string)$response, 0, 500));
+            throw new RuntimeException("LLM API error ($status): " . of_substr((string)$response, 0, 500));
         }
         if ($onDelta !== null) {
-            return ['content' => null, 'tool_calls' => null, 'usage' => null];
+            $content = $this->lastStreamedContent;
+            $usage = $this->lastUsage;
+            $toolCalls = $this->lastStreamedToolCalls ?: null;
+            $this->lastStreamedContent = null;
+            $this->lastUsage = null;
+            $this->lastStreamedToolCalls = [];
+            return ['content' => $content, 'tool_calls' => $toolCalls, 'usage' => $usage];
         }
 
         $json = json_decode((string)$response, true);
