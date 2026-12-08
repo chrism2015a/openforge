@@ -1,0 +1,6 @@
+data/
+*.db
+*.db-wal
+*.db-shm
+public/uploads/
+.DS_Store
