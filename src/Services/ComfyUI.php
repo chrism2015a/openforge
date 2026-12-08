@@ -146,15 +146,42 @@ class ComfyUI
         '{{seed}}' => null,
     ];
 
-    /** Load the admin-configured workflow JSON, or null if unset. */
-    public static function configuredWorkflow(): ?array
+    /** Load the admin-configured workflow template as a raw string, or null. */
+    public static function configuredWorkflow(): ?string
     {
         $raw = trim(Settings::get('comfyui_workflow', ''));
         if ($raw === '') {
             return null;
         }
-        $json = json_decode($raw, true);
-        return is_array($json) && $json ? $json : null;
+        // Tolerate a plain-text paste: strip markdown code fences
+        $stripped = trim(preg_replace('/^```[a-zA-Z]*\s*|\s*```$/m', '', $raw));
+        foreach ([$stripped, $raw] as $candidate) {
+            if (self::isValidWorkflowTemplate($candidate)) {
+                return $candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Validate a workflow template. Placeholders like "width": {{width}} are
+     * invalid JSON until filled, so validate a copy with substituted values:
+     * text placeholders sit inside string contexts and become plain words,
+     * numeric placeholders become real numbers.
+     */
+    private static function isValidWorkflowTemplate(string $json): bool
+    {
+        $substituted = strtr($json, [
+            '{{prompt}}' => 'placeholder',
+            '{{negative}}' => self::PLACEHOLDERS['{{negative}}'],
+        ]);
+        $substituted = strtr($substituted, [
+            '{{width}}' => self::PLACEHOLDERS['{{width}}'],
+            '{{height}}' => self::PLACEHOLDERS['{{height}}'],
+            '{{steps}}' => self::PLACEHOLDERS['{{steps}}'],
+            '{{seed}}' => 42,
+        ]);
+        return (bool)json_decode($substituted, true);
     }
 
     /**
@@ -163,38 +190,34 @@ class ComfyUI
      */
     public static function runConfiguredWorkflow(array $args = []): array
     {
-        $workflow = self::configuredWorkflow();
-        if ($workflow === null) {
+        $template = self::configuredWorkflow();
+        if ($template === null) {
             return ['images' => [], 'error' => 'No ComfyUI workflow is configured. Ask an admin to paste one in Settings.'];
         }
-        return self::runWorkflow(self::fillWorkflow($workflow, $args));
+        $filled = self::fillWorkflow($template, $args);
+        $workflow = json_decode($filled, true);
+        if (!is_array($workflow) || !$workflow) {
+            return ['images' => [], 'error' => 'Configured workflow is not valid JSON after filling placeholders.'];
+        }
+        return self::runWorkflow($workflow);
     }
 
-    /** Recursively replace {{placeholder}} tokens with argument values. */
-    public static function fillWorkflow(array $workflow, array $args): array
+    /**
+     * Replace {{placeholder}} tokens in a workflow template string.
+     * Numeric placeholders become real JSON numbers; text placeholders are
+     * escaped so the result stays valid JSON inside the template's quotes.
+     */
+    public static function fillWorkflow(string $template, array $args): string
     {
+        $negative = trim((string)($args['negative_prompt'] ?? ''));
         $values = [
-            '{{prompt}}' => (string)($args['prompt'] ?? ''),
-            '{{negative}}' => trim((string)($args['negative_prompt'] ?? '')) !== ''
-                ? (string)$args['negative_prompt']
-                : (string)self::PLACEHOLDERS['{{negative}}'],
-            '{{width}}' => (int)($args['width'] ?? self::PLACEHOLDERS['{{width}}']),
-            '{{height}}' => (int)($args['height'] ?? self::PLACEHOLDERS['{{height}}']),
-            '{{steps}}' => (int)($args['steps'] ?? self::PLACEHOLDERS['{{steps}}']),
-            '{{seed}}' => (int)($args['seed'] ?? random_int(1, PHP_INT_MAX)),
+            '{{prompt}}' => addslashes((string)($args['prompt'] ?? '')),
+            '{{negative}}' => addslashes($negative !== '' ? $negative : (string)self::PLACEHOLDERS['{{negative}}']),
+            '{{width}}' => (string)(int)($args['width'] ?? self::PLACEHOLDERS['{{width}}']),
+            '{{height}}' => (string)(int)($args['height'] ?? self::PLACEHOLDERS['{{height}}']),
+            '{{steps}}' => (string)(int)($args['steps'] ?? self::PLACEHOLDERS['{{steps}}']),
+            '{{seed}}' => (string)(int)($args['seed'] ?? random_int(1, PHP_INT_MAX)),
         ];
-        array_walk_recursive($workflow, function (&$v) use ($values) {
-            if (!is_string($v)) {
-                return;
-            }
-            foreach ($values as $token => $replacement) {
-                $v = str_replace($token, (string)$replacement, $v);
-            }
-            // Whole-string numeric placeholders (e.g. "{{steps}}") become real numbers.
-            if (preg_match('/^-?\d+$/', $v)) {
-                $v = (int)$v;
-            }
-        });
-        return $workflow;
+        return str_replace(array_keys($values), array_values($values), $template);
     }
 }

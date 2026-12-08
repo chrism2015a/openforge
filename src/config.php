@@ -4,7 +4,7 @@ declare(strict_types=1);
 define('BASE_PATH', dirname(__DIR__));
 define('DATA_DIR', BASE_PATH . '/data');
 define('UPLOAD_DIR', BASE_PATH . '/public/uploads');
-define('APP_VERSION', '1.1.1');
+define('APP_VERSION', '1.1.2');
 
 if (!is_dir(DATA_DIR)) {
     mkdir(DATA_DIR, 0775, true);
