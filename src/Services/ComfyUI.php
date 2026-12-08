@@ -26,8 +26,7 @@ class ComfyUI
 
         $json = json_decode((string)$response, true);
         if (!is_array($json) || empty($json['prompt_id'])) {
-            $err = is_array($json) ? json_encode($json['error'] ?? $json) : substr((string)$response, 0, 300);
-            return ['images' => [], 'error' => "ComfyUI queue failed: $err"];
+            return ['images' => [], 'error' => 'ComfyUI queue failed: ' . self::formatQueueError($json, (string)$response)];
         }
         $promptId = $json['prompt_id'];
 
@@ -44,7 +43,7 @@ class ComfyUI
             }
             $entry = $history[$promptId];
             if (!empty($entry['status']['status_str']) && $entry['status']['status_str'] === 'error') {
-                return ['images' => [], 'error' => 'ComfyUI execution error'];
+                return ['images' => [], 'error' => 'ComfyUI execution failed: ' . self::formatExecutionError($entry)];
             }
             $images = self::extractOutputs($entry, $baseUrl);
             if ($images) {
@@ -52,6 +51,46 @@ class ComfyUI
             }
         }
         return ['images' => [], 'error' => 'ComfyUI timed out'];
+    }
+
+    /** ComfyUI validation errors arrive as {error: {type, message, details: [node, field, value, ...]}}. */
+    private static function formatQueueError($json, string $rawResponse): string
+    {
+        if (is_array($json) && isset($json['error'])) {
+            $err = $json['error'];
+            if (is_array($err) && isset($err['message'])) {
+                $msg = $err['message'];
+                if (!empty($err['details']) && is_array($err['details'])) {
+                    $node = $err['details'][0] ?? '?';
+                    $field = $err['details'][1] ?? null;
+                    $msg .= " (node $node" . ($field !== null ? ", input '$field'" : '') . ")";
+                }
+                return $msg;
+            }
+            return json_encode($err);
+        }
+        $snippet = trim(substr($rawResponse, 0, 300));
+        return $snippet !== '' ? $snippet : 'no prompt_id in response';
+    }
+
+    /** Execution errors live in history entry status.messages: [[kind, payload], ...]. */
+    private static function formatExecutionError(array $entry): string
+    {
+        foreach ($entry['status']['messages'] ?? [] as $msg) {
+            if (($msg[0] ?? '') !== 'execution_error' || !is_array($msg[1] ?? null)) {
+                continue;
+            }
+            $payload = $msg[1];
+            $parts = array_filter([
+                $payload['node_type'] ?? null,
+                isset($payload['node_id']) ? "node {$payload['node_id']}" : null,
+                $payload['exception_message'] ?? $payload['exception_type'] ?? null,
+            ]);
+            if ($parts) {
+                return implode(': ', $parts);
+            }
+        }
+        return json_encode($entry['status'] ?? 'unknown error');
     }
 
     private static function extractOutputs(array $entry, string $baseUrl): array
