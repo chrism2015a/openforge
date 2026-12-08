@@ -8,6 +8,11 @@ class Database
     public static function conn(): PDO
     {
         if (self::$pdo === null) {
+            if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+                http_response_code(500);
+                header('Content-Type: text/plain');
+                exit("OpenForge requires the PHP SQLite PDO driver.\n\nInstall it, then restart the server:\n  Debian/Ubuntu: apt install php-sqlite3\n  RHEL/AlmaLinux/Rocky: dnf install php-pdo\n  Then check: php -m | grep -i sqlite\n");
+            }
             $path = DATA_DIR . '/app.db';
             $isNew = !file_exists($path);
             self::$pdo = new PDO('sqlite:' . $path, null, null, [
